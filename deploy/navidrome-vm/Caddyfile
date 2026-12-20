@@ -1,0 +1,40 @@
+{$NAVIDROME_DOMAIN} {
+    @preflight method OPTIONS
+    handle @preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, PUT, HEAD, OPTIONS"
+        header Access-Control-Allow-Headers "Authorization, Content-Type, Range, Accept, X-Upload-Key, X-File-Name, X-Track-Artist, X-Track-Album, X-Content-SHA256"
+        header Access-Control-Max-Age "86400"
+        respond 204
+    }
+
+    handle /upload* {
+        request_body {
+            max_size 512MB
+        }
+        reverse_proxy uploader:3001 {
+            header_down -Access-Control-Allow-Origin
+            header_down -Access-Control-Allow-Methods
+            header_down -Access-Control-Allow-Headers
+        }
+        header {
+            Access-Control-Allow-Origin "*"
+            Access-Control-Allow-Methods "GET, POST, PUT, HEAD, OPTIONS"
+            Access-Control-Allow-Headers "Authorization, Content-Type, Range, Accept, X-Upload-Key, X-File-Name, X-Track-Artist, X-Track-Album, X-Content-SHA256"
+        }
+    }
+
+    handle {
+        reverse_proxy navidrome:4533 {
+            header_down -Access-Control-Allow-Origin
+            header_down -Access-Control-Allow-Methods
+            header_down -Access-Control-Allow-Headers
+        }
+        header {
+            Access-Control-Allow-Origin "*"
+            Access-Control-Allow-Methods "GET, POST, HEAD, OPTIONS"
+            Access-Control-Allow-Headers "Authorization, Content-Type, Range, Accept"
+            Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+        }
+    }
+}

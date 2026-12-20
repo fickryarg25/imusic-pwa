@@ -1,5 +1,7 @@
 import SparkMD5 from 'spark-md5';
+import { parseBlob } from 'music-metadata';
 import { db } from '../db/database';
+import { deleteMediaBlob, readMediaBlob } from '../db/opfsStorage';
 import type { CloudAccountConfig, Playlist, Track } from '../types/music';
 
 /**
@@ -212,4 +214,189 @@ export async function connectAndSyncNavidrome(
   await db.cloudAccounts.put(config);
 
   return { trackCount: tracks.length, playlistCount };
+}
+
+// =========================================================================
+// Automated Navidrome Upload & Verified Local Offload (SHA-256 Checked)
+// =========================================================================
+
+export async function computeBlobSha256(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function triggerNavidromeScan(config?: CloudAccountConfig): Promise<boolean> {
+  const active = config ?? (await db.cloudAccounts.get('navidrome'));
+  if (!active) return false;
+  try {
+    await subsonicRequest(active, 'startScan');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadBlobToNavidromeServer(
+  serverUrl: string,
+  uploadKey: string,
+  blob: Blob,
+  meta: { fileName: string; artist?: string; album?: string }
+): Promise<{ path: string; sha256: string; bytesWritten: number }> {
+  const base = serverUrl.trim().replace(/\/+$/, '');
+  const key = uploadKey.trim();
+  if (!base || !key) {
+    throw new Error('Configure Navidrome server URL and Upload Key first.');
+  }
+
+  const expectedSha256 = await computeBlobSha256(blob);
+
+  const res = await fetch(`${base}/upload`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-Upload-Key': key,
+      'X-File-Name': encodeURIComponent(meta.fileName),
+      'X-Track-Artist': encodeURIComponent(meta.artist || 'Uploads'),
+      'X-Track-Album': encodeURIComponent(meta.album || ''),
+      'X-Content-SHA256': expectedSha256,
+    },
+    body: blob,
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string;
+    path?: string;
+    sha256?: string;
+    bytesWritten?: number;
+  };
+
+  if (!res.ok || !payload.ok) {
+    throw new Error(payload.error || `Upload failed (HTTP ${res.status})`);
+  }
+
+  if (payload.sha256 !== expectedSha256 || payload.bytesWritten !== blob.size) {
+    throw new Error('Server SHA-256 verification mismatch — local copy preserved.');
+  }
+
+  return {
+    path: payload.path || meta.fileName,
+    sha256: payload.sha256,
+    bytesWritten: payload.bytesWritten,
+  };
+}
+
+export async function uploadFilesToNavidrome(
+  files: FileList | File[],
+  uploadKey: string,
+  onProgress?: (current: number, total: number, fileName: string) => void
+): Promise<{ uploaded: number; failed: string[] }> {
+  const config = await db.cloudAccounts.get('navidrome');
+  if (!config?.serverUrl) {
+    throw new Error('Connect your Navidrome server first.');
+  }
+
+  const list = Array.from(files);
+  let uploaded = 0;
+  const failed: string[] = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const file = list[i];
+    onProgress?.(i + 1, list.length, file.name);
+    try {
+      let artist = 'Uploads';
+      let album = '';
+      try {
+        const parsed = await parseBlob(file, { duration: false, skipCovers: true });
+        if (parsed.common.albumartist?.trim()) artist = parsed.common.albumartist.trim();
+        else if (parsed.common.artist?.trim()) artist = parsed.common.artist.trim();
+        if (parsed.common.album?.trim()) album = parsed.common.album.trim();
+      } catch {
+        // Fallback to Uploads/
+      }
+
+      await uploadBlobToNavidromeServer(config.serverUrl, uploadKey, file, {
+        fileName: file.name,
+        artist,
+        album,
+      });
+      uploaded++;
+    } catch {
+      failed.push(file.name);
+    }
+  }
+
+  if (uploaded > 0) {
+    await triggerNavidromeScan(config);
+  }
+
+  return { uploaded, failed };
+}
+
+/**
+ * Offloads local on-device OPFS tracks from iMusic to the user's Navidrome VM,
+ * verifies SHA-256 integrity on the server, and automatically deletes each local
+ * OPFS binary + local DB entry to free iPhone storage.
+ */
+export async function offloadLocalTracksToNavidrome(
+  uploadKey: string,
+  onProgress?: (current: number, total: number, title: string) => void
+): Promise<{ moved: number; failed: string[] }> {
+  const config = await db.cloudAccounts.get('navidrome');
+  if (!config?.serverUrl) {
+    throw new Error('Connect your Navidrome server first.');
+  }
+
+  const localTracks = (await db.tracks.where('source').equals('local').toArray()).filter((t) =>
+    Boolean(t.opfsFileKey)
+  );
+  let moved = 0;
+  const failed: string[] = [];
+
+  for (let i = 0; i < localTracks.length; i++) {
+    const track = localTracks[i];
+    onProgress?.(i + 1, localTracks.length, track.title);
+    try {
+      const blob = track.opfsFileKey ? await readMediaBlob(track.opfsFileKey) : null;
+      if (!blob) {
+        failed.push(track.title);
+        continue;
+      }
+
+      const ext = (track.format?.codec || 'mp3').toLowerCase().replace('aac', 'm4a');
+      const fileName = track.sourceMeta?.fileName || `${track.title}.${ext}`;
+
+      await uploadBlobToNavidromeServer(config.serverUrl, uploadKey, blob, {
+        fileName,
+        artist: track.albumArtist || track.artist,
+        album: track.album,
+      });
+
+      // Delete local OPFS audio + artwork + local record ONLY after verified SHA-256 success
+      if (track.opfsFileKey) await deleteMediaBlob(track.opfsFileKey);
+      if (track.artworkBlobKey) await deleteMediaBlob(track.artworkBlobKey);
+      await db.tracks.delete(track.id);
+      moved++;
+    } catch {
+      failed.push(track.title);
+    }
+  }
+
+  if (moved > 0) {
+    await triggerNavidromeScan(config);
+    // Give Navidrome a moment to index, then re-sync if credentials are available
+    if (config.username && config.secret) {
+      await new Promise((r) => setTimeout(r, 1800));
+      try {
+        await connectAndSyncNavidrome(config.serverUrl, config.username, config.secret);
+      } catch {
+        // Non-fatal; user can tap Sync anytime
+      }
+    }
+  }
+
+  return { moved, failed };
 }

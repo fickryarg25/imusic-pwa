@@ -10,7 +10,7 @@ import {
   parseTtmlLyrics,
   romanizeText,
 } from '../src/services/lrcLibApi';
-import { buildSubsonicAuthParams, buildSubsonicUrl } from '../src/services/navidromeApi';
+import { buildSubsonicAuthParams, buildSubsonicUrl, computeBlobSha256 } from '../src/services/navidromeApi';
 import { isIosSafariPlayableRadio, mapRadioStationToTrack } from '../src/services/radioPodcastApi';
 import { resolveR2MediaUrl } from '../src/services/r2CloudApi';
 import {
@@ -265,5 +265,12 @@ describe('Official YouTube Mode & R2 Helpers', () => {
     expect(resolveR2MediaUrl('audio/song.mp3', 'external', 'https://pub-123.r2.dev/catalog.json')).toBe(
       'https://pub-123.r2.dev/audio/song.mp3'
     );
+  });
+
+  it('computes deterministic SHA-256 hex digest for verified Navidrome uploads', async () => {
+    const blob = new Blob(['iMusic-Lossless-Test']);
+    const hex = await computeBlobSha256(blob);
+    expect(hex).toMatch(/^[a-f0-9]{64}$/);
+    expect(await computeBlobSha256(new Blob(['iMusic-Lossless-Test']))).toBe(hex);
   });
 });

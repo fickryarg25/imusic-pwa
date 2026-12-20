@@ -20,3 +20,5 @@ npm-debug.log*
 .env
 .env.*
 !.env.example
+!deploy/navidrome-vm/.env.example
+!.env.navidrome.example

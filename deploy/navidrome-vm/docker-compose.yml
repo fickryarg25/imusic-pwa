@@ -1,0 +1,45 @@
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    restart: unless-stopped
+    environment:
+      ND_SCANSCHEDULE: "@every 5m"
+      ND_LOGLEVEL: "info"
+      ND_SESSIONTIMEOUT: "24h"
+      ND_TRANSCODINGCACHESIZE: "0"
+    volumes:
+      - ./data:/data
+      - ./music:/music:ro
+
+  uploader:
+    image: node:22-alpine
+    container_name: imusic-uploader
+    restart: unless-stopped
+    working_dir: /app
+    command: ["node", "server.mjs"]
+    environment:
+      PORT: "3001"
+      MUSIC_DIR: "/music"
+      UPLOAD_KEY: "${UPLOAD_KEY}"
+      MAX_UPLOAD_MB: "512"
+    volumes:
+      - ./uploader:/app:ro
+      - ./music:/music
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NAVIDROME_DOMAIN: "${NAVIDROME_DOMAIN}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy_data:/data
+      - ./caddy_config:/config
+    depends_on:
+      - navidrome
+      - uploader

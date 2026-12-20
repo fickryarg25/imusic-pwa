@@ -10,7 +10,9 @@
     "preview": "vite preview --host",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sync:navidrome": "node scripts/sync-navidrome.mjs",
+    "watch:navidrome": "node scripts/sync-navidrome.mjs --watch"
   },
   "dependencies": {
     "dexie": "^4.0.11",

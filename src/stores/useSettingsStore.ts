@@ -22,6 +22,7 @@ interface SettingsState {
   userName: string;
   youtubeApiKey: string;
   keepScreenAwakeYouTube: boolean;
+  navidromeUploadKey: string;
 
   setThemeMode: (mode: ThemeMode) => void;
   setPerformanceMode: (v: boolean) => void;
@@ -40,6 +41,7 @@ interface SettingsState {
   setUserName: (name: string) => void;
   setYoutubeApiKey: (key: string) => void;
   setKeepScreenAwakeYouTube: (v: boolean) => void;
+  setNavidromeUploadKey: (key: string) => void;
   applyImportedSettings: (settings: Record<string, unknown>, customPresets?: EqualizerPreset[]) => void;
 }
 
@@ -73,6 +75,7 @@ export const useSettingsStore = create<SettingsState>()(
       userName: '',
       youtubeApiKey: '',
       keepScreenAwakeYouTube: true,
+      navidromeUploadKey: '',
 
       setThemeMode: (themeMode) => {
         set({ themeMode });
@@ -137,6 +140,7 @@ export const useSettingsStore = create<SettingsState>()(
       setUserName: (userName) => set({ userName }),
       setYoutubeApiKey: (youtubeApiKey) => set({ youtubeApiKey: youtubeApiKey.trim() }),
       setKeepScreenAwakeYouTube: (keepScreenAwakeYouTube) => set({ keepScreenAwakeYouTube }),
+      setNavidromeUploadKey: (navidromeUploadKey) => set({ navidromeUploadKey: navidromeUploadKey.trim() }),
 
       applyImportedSettings: (settings, customPresets) => {
         set((s) => ({

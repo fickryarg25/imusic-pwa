@@ -20,7 +20,11 @@ import { AUDIUS_GENRES, getAudiusTrending } from '../services/audiusApi';
 import { connectAndSyncJellyfin } from '../services/jellyfinApi';
 import { disconnectListenBrainz, validateAndConnectListenBrainz } from '../services/listenBrainzApi';
 import { importLocalAudioFiles } from '../services/localImportService';
-import { connectAndSyncNavidrome } from '../services/navidromeApi';
+import {
+  connectAndSyncNavidrome,
+  offloadLocalTracksToNavidrome,
+  uploadFilesToNavidrome,
+} from '../services/navidromeApi';
 import { SAMPLE_R2_MANIFEST, syncR2Catalog } from '../services/r2CloudApi';
 import {
   fetchPodcastEpisodes,
@@ -47,6 +51,7 @@ type StreamTab = 'youtube' | 'music' | 'radio' | 'podcasts' | 'sources';
 
 export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const audiusTrending = useLibraryStore((s) => s.audiusTrending);
+  const libraryTracks = useLibraryStore((s) => s.tracks);
   const radioStations = useLibraryStore((s) => s.radioStations);
   const radioCategory = useLibraryStore((s) => s.radioCategory);
   const cloudAccounts = useLibraryStore((s) => s.cloudAccounts);
@@ -63,6 +68,8 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const setYoutubeApiKey = useSettingsStore((s) => s.setYoutubeApiKey);
   const keepScreenAwakeYouTube = useSettingsStore((s) => s.keepScreenAwakeYouTube);
   const setKeepScreenAwakeYouTube = useSettingsStore((s) => s.setKeepScreenAwakeYouTube);
+  const navidromeUploadKey = useSettingsStore((s) => s.navidromeUploadKey);
+  const setNavidromeUploadKey = useSettingsStore((s) => s.setNavidromeUploadKey);
 
   const [tab, setTab] = useState<StreamTab>('youtube');
 
@@ -91,9 +98,11 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const [episodes, setEpisodes] = useState<Track[]>([]);
   const [podcastLoading, setPodcastLoading] = useState(false);
 
-  // Local Import state
+  // Local Import & Navidrome Direct Upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const naviUploadInputRef = useRef<HTMLInputElement>(null);
   const [importProgress, setImportProgress] = useState<string | null>(null);
+  const [naviUploadProgress, setNaviUploadProgress] = useState<string | null>(null);
 
   // Cloud / R2 / Navidrome / Jellyfin / ListenBrainz form state
   const [r2Url, setR2Url] = useState('');
@@ -310,6 +319,59 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const r2Account = cloudAccounts.find((a) => a.type === 'r2');
   const naviAccount = cloudAccounts.find((a) => a.type === 'navidrome');
   const jellyAccount = cloudAccounts.find((a) => a.type === 'jellyfin');
+  const localOpfsTrackCount = libraryTracks.filter((t) => t.source === 'local' && Boolean(t.opfsFileKey)).length;
+
+  const handleNavidromeDirectUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    if (!navidromeUploadKey.trim()) {
+      showToast('Enter your Navidrome Upload Key first');
+      e.target.value = '';
+      return;
+    }
+    setBusyService('navidrome-upload');
+    setNaviUploadProgress(`Uploading 0 / ${files.length}…`);
+    try {
+      const res = await uploadFilesToNavidrome(files, navidromeUploadKey, (cur, total, name) => {
+        setNaviUploadProgress(`Uploading ${cur}/${total}: ${name}`);
+      });
+      await refreshFromDb();
+      showToast(
+        `Uploaded ${res.uploaded} track(s) to Navidrome & started scan` +
+          (res.failed.length > 0 ? ` (${res.failed.length} failed)` : '')
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Navidrome upload failed');
+    } finally {
+      setNaviUploadProgress(null);
+      setBusyService(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleOffloadLocalToNavidrome = async () => {
+    if (!navidromeUploadKey.trim()) {
+      showToast('Enter your Navidrome Upload Key first');
+      return;
+    }
+    setBusyService('navidrome-offload');
+    setNaviUploadProgress('Offloading local tracks…');
+    try {
+      const res = await offloadLocalTracksToNavidrome(navidromeUploadKey, (cur, total, title) => {
+        setNaviUploadProgress(`Moving ${cur}/${total}: ${title}`);
+      });
+      await refreshFromDb();
+      showToast(
+        `Moved ${res.moved} track(s) to Navidrome & deleted local copies` +
+          (res.failed.length > 0 ? ` (${res.failed.length} preserved)` : '')
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Offload failed');
+    } finally {
+      setNaviUploadProgress(null);
+      setBusyService(null);
+    }
+  };
 
   return (
     <div className="space-y-5 pb-6">
@@ -851,6 +913,54 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
             >
               {busyService === 'navidrome' ? 'Connecting…' : 'Connect & Sync Navidrome'}
             </button>
+
+            {/* Direct Navidrome Auto-Upload + Verified Local Offload */}
+            {naviAccount && (
+              <div className="pt-3 mt-1 border-t border-[var(--separator)] space-y-2.5">
+                <p className="text-[12px] font-bold text-[var(--text-primary)]">
+                  Auto-Upload to Navidrome VM
+                </p>
+                <input
+                  type="password"
+                  value={navidromeUploadKey}
+                  onChange={(e) => setNavidromeUploadKey(e.target.value)}
+                  placeholder="UPLOAD_KEY from your VM .env"
+                  className="w-full h-9 px-3 rounded-xl bg-[var(--bg-primary)] text-[13px] outline-none"
+                />
+                <input
+                  ref={naviUploadInputRef}
+                  type="file"
+                  multiple
+                  accept="audio/*,.flac,.m4a,.mp3,.wav,.aiff,.aac"
+                  onChange={(e) => void handleNavidromeDirectUpload(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={busyService === 'navidrome-upload' || busyService === 'navidrome-offload'}
+                  onClick={() => naviUploadInputRef.current?.click()}
+                  className="w-full h-10 rounded-xl bg-[#fa243c] text-white font-semibold text-[13px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload size={15} />
+                  {naviUploadProgress || 'Upload Files to Navidrome'}
+                </button>
+
+                {localOpfsTrackCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={busyService === 'navidrome-upload' || busyService === 'navidrome-offload'}
+                    onClick={() => void handleOffloadLocalToNavidrome()}
+                    className="w-full h-10 rounded-xl bg-[var(--am-accent-soft)] text-[#fa243c] font-semibold text-[12px] cursor-pointer disabled:opacity-50"
+                  >
+                    Move {localOpfsTrackCount} Local Track(s) → Navidrome &amp; Delete Local
+                  </button>
+                )}
+
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  Uploads are SHA-256 verified before triggering Navidrome scan. Local OPFS offload deletes the iPhone copy automatically; on Mac use <code>npm run watch:navidrome</code> to auto-delete uploaded folder files.
+                </p>
+              </div>
+            )}
           </form>
 
           {/* 4. Jellyfin */}
