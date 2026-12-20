@@ -35,7 +35,7 @@ cp .env.navidrome.example .env.navidrome
 ```
 
 Lalu jalankan:
-- **Mode Watch otomatis** (drop lagu ke `~/Music/iMusic-Upload` → otomatis upload, verifikasi SHA-256, **hapus file lokal**, lalu scan Navidrome):
+- **Mode Watch otomatis** (drop lagu ke `~/Music` → otomatis upload, verifikasi SHA-256, **hapus file lokal**, lalu scan Navidrome):
   ```bash
   npm run watch:navidrome
   ```

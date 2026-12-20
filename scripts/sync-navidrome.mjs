@@ -18,6 +18,14 @@ import { Readable } from 'node:stream';
 import { parseFile } from 'music-metadata';
 
 const AUDIO_EXTS = new Set(['.flac', '.m4a', '.alac', '.mp3', '.wav', '.aiff', '.aif', '.aac', '.caf']);
+const IGNORED_DIRS = new Set(['Music', 'iTunes', 'GarageBand', 'Logic', 'Audio Music Apps', 'TV']);
+const IGNORED_DIR_SUFFIXES = ['.musiclibrary', '.ituneslibrary', '.band', '.logicx', '.app', '.bundle'];
+
+function isProtectedMacDir(name) {
+  if (IGNORED_DIRS.has(name)) return true;
+  const lower = name.toLowerCase();
+  return IGNORED_DIR_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+}
 
 function expandHome(p) {
   if (!p) return p;
@@ -54,7 +62,7 @@ const NAVIDROME_URL = (process.env.NAVIDROME_URL || '').trim().replace(/\/+$/, '
 const UPLOAD_KEY = (process.env.UPLOAD_KEY || '').trim();
 const NAVIDROME_USER = (process.env.NAVIDROME_USER || '').trim();
 const NAVIDROME_PASS = (process.env.NAVIDROME_PASS || '').trim();
-const WATCH_DIR = path.resolve(expandHome(customDir || process.env.NAVIDROME_WATCH_DIR || '~/Music/iMusic-Upload'));
+const WATCH_DIR = path.resolve(expandHome(customDir || process.env.NAVIDROME_WATCH_DIR || '~/Music'));
 
 async function sha256File(filePath) {
   return new Promise((resolve, reject) => {
@@ -79,6 +87,7 @@ async function collectAudioFiles(dir) {
     if (entry.name.startsWith('.')) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (isProtectedMacDir(entry.name)) continue;
       out.push(...(await collectAudioFiles(full)));
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
@@ -98,6 +107,7 @@ async function pruneEmptyDirs(dir, rootDir) {
 
   for (const entry of entries) {
     if (entry.isDirectory()) {
+      if (isProtectedMacDir(entry.name)) continue;
       await pruneEmptyDirs(path.join(dir, entry.name), rootDir);
     }
   }
