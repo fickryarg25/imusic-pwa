@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF5E7E" />
+      <stop offset="52%" stop-color="#FA243C" />
+      <stop offset="100%" stop-color="#D81131" />
+    </linearGradient>
+    <filter id="shadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#7A0018" flood-opacity="0.35" />
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <g fill="#FFFFFF" filter="url(#shadow)">
+    <path d="M362 112L196 146c-12 2.5-20 12.8-20 25v160.5c-8.5-4.8-18.8-7.5-30-7.5-29.8 0-54 20.6-54 46s24.2 46 54 46 54-20.6 54-46V214l140-29v109.5c-8.5-4.8-18.8-7.5-30-7.5-29.8 0-54 20.6-54 46s24.2 46 54 46 54-20.6 54-46V134c0-13.5-11.2-24.8-24-22z" />
+  </g>
+</svg>

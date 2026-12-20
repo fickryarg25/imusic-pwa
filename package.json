@@ -1,0 +1,36 @@
+{
+  "name": "imusic-pwa",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "iMusic — Apple Music-inspired Hi-Res & Streaming iPhone PWA",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dexie": "^4.0.11",
+    "lucide-react": "^0.475.0",
+    "music-metadata": "^11.2.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "spark-md5": "^3.0.2",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/spark-md5": "^3.0.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vite-plugin-pwa": "^1.0.0",
+    "vitest": "^3.1.0"
+  }
+}
