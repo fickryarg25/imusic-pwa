@@ -931,7 +931,7 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
                   ref={naviUploadInputRef}
                   type="file"
                   multiple
-                  accept="audio/*,.flac,.m4a,.mp3,.wav,.aiff,.aac"
+                  accept="audio/*,.flac,.m4a,.mp3,.wav,.aiff,.aac,.opus,.ogg"
                   onChange={(e) => void handleNavidromeDirectUpload(e)}
                   className="hidden"
                 />

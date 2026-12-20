@@ -125,6 +125,11 @@ export async function connectAndSyncNavidrome(
     const lossless = ['FLAC', 'ALAC', 'WAV', 'AIFF'].includes(codec);
     const hiRes =
       lossless && ((s.bitDepth !== undefined && s.bitDepth >= 24) || (s.samplingRate !== undefined && s.samplingRate > 48000));
+    // iPhone Safari does not natively decode OGG/OPUS/WMA — ask Navidrome to transcode those on the fly to MP3
+    const needsSafariTranscode = ['OPUS', 'OGG', 'OGA', 'WMA', 'APE'].includes(codec);
+    const streamParams: Record<string, string> = needsSafariTranscode
+      ? { id: s.id, format: 'mp3', maxBitRate: '256' }
+      : { id: s.id };
 
     return {
       id: `navidrome:${s.id}`,
@@ -139,7 +144,7 @@ export async function connectAndSyncNavidrome(
       artworkUrl: s.coverArt
         ? buildSubsonicUrl(config, 'getCoverArt', { id: s.coverArt, size: '600' })
         : undefined,
-      streamUrl: buildSubsonicUrl(config, 'stream', { id: s.id }),
+      streamUrl: buildSubsonicUrl(config, 'stream', streamParams),
       isLive: false,
       bpm: s.bpm,
       replayGainTrackDb: s.replayGain?.trackGain,

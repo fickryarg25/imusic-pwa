@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
 import { parseFile } from 'music-metadata';
 
-const AUDIO_EXTS = new Set(['.flac', '.m4a', '.alac', '.mp3', '.wav', '.aiff', '.aif', '.aac', '.caf']);
+const AUDIO_EXTS = new Set(['.flac', '.m4a', '.alac', '.mp3', '.wav', '.aiff', '.aif', '.aac', '.caf', '.opus', '.ogg']);
 const IGNORED_DIRS = new Set(['Music', 'iTunes', 'GarageBand', 'Logic', 'Audio Music Apps', 'TV']);
 const IGNORED_DIR_SUFFIXES = ['.musiclibrary', '.ituneslibrary', '.band', '.logicx', '.app', '.bundle'];
 
