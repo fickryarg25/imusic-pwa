@@ -1,13 +1,13 @@
 /**
- * Cloudflare Pages Function: Lightweight CORS proxy for safe public music metadata,
- * artist artwork (iTunes / Deezer), and Podcast RSS feeds.
- *
- * Deployed automatically at /api/proxy on Cloudflare Pages.
- * Strictly allowlists safe HTTPS media-metadata hosts so it cannot be abused as an open proxy.
+ * Cloudflare Worker entrypoint for iMusic.
+ * Static PWA assets in ./dist are served directly by Cloudflare Static Assets (unlimited free).
+ * Only /api/* routes invoke this Worker (via run_worker_first = ["/api/*"]).
  */
 
-interface PagesContext {
-  request: Request;
+interface WorkerEnv {
+  ASSETS: {
+    fetch(request: Request): Promise<Response>;
+  };
 }
 
 const ALLOWED_HOSTS = new Set([
@@ -47,8 +47,25 @@ function isAllowedTarget(rawUrl: string, allowAnyRss: boolean): URL | null {
   }
 }
 
-export async function onRequestGet(context: PagesContext): Promise<Response> {
-  const reqUrl = new URL(context.request.url);
+async function handleProxy(request: Request): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      },
+    });
+  }
+
+  if (request.method !== 'GET') {
+    return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+      status: 405,
+      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
+    });
+  }
+
+  const reqUrl = new URL(request.url);
   const targetParam = reqUrl.searchParams.get('url');
   const mode = reqUrl.searchParams.get('mode') || 'meta';
 
@@ -70,7 +87,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   try {
     const upstream = await fetch(target.toString(), {
       headers: {
-        'User-Agent': 'iMusicPWA/1.0 (+https://imusic.pages.dev)',
+        'User-Agent': 'iMusicPWA/1.0 (+https://imusic.fickry-argeta18.workers.dev)',
         Accept: mode === 'rss' ? 'application/rss+xml, application/xml, text/xml' : 'application/json',
       },
       redirect: 'follow',
@@ -100,3 +117,13 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     });
   }
 }
+
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/proxy') {
+      return handleProxy(request);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
