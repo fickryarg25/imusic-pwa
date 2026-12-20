@@ -7,7 +7,6 @@ import {
   FolderPlus,
   Headphones,
   KeyRound,
-  Link2,
   Loader2,
   Mic2,
   PlaySquare,
@@ -31,7 +30,6 @@ import {
 } from '../services/radioPodcastApi';
 import {
   getYouTubeMusicCharts,
-  resolveYouTubeTrackByUrl,
   searchYouTubeMusic,
 } from '../services/youtubeApi';
 import { useLibraryStore } from '../stores/useLibraryStore';
@@ -71,7 +69,6 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   // YouTube (Official) state
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [ytShowKeyBox, setYtShowKeyBox] = useState(!youtubeApiKey);
-  const [ytPasteUrl, setYtPasteUrl] = useState('');
   const [ytQuery, setYtQuery] = useState('');
   const [ytRegion, setYtRegion] = useState<'ID' | 'US' | 'JP' | 'KR'>('ID');
   const [ytTracks, setYtTracks] = useState<Track[]>([]);
@@ -161,23 +158,6 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
       if (res.length === 0) showToast('No embeddable music videos found');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'YouTube search failed');
-    } finally {
-      setYtLoading(false);
-    }
-  };
-
-  const handlePlayPastedYouTube = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ytPasteUrl.trim()) return;
-    setYtLoading(true);
-    try {
-      const track = await resolveYouTubeTrackByUrl(ytPasteUrl, youtubeApiKey);
-      setYtPasteUrl('');
-      setYtTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)]);
-      void playTrack(track, [track, ...ytTracks.filter((t) => t.id !== track.id)]);
-      showToast(`Playing "${track.title}" (Screen-On Mode)`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Invalid YouTube link');
     } finally {
       setYtLoading(false);
     }
@@ -443,26 +423,6 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
             )}
           </div>
 
-          {/* Direct Paste Any YouTube / YouTube Music Link (Works with ZERO API Key!) */}
-          <form onSubmit={(e) => void handlePlayPastedYouTube(e)} className="flex gap-2">
-            <div className="relative flex-1">
-              <Link2 size={15} className="absolute left-3 top-3 text-[var(--text-tertiary)]" />
-              <input
-                type="text"
-                value={ytPasteUrl}
-                onChange={(e) => setYtPasteUrl(e.target.value)}
-                placeholder="Paste YouTube / YT Music link (no API key needed)…"
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-secondary)] text-[13px] outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-3.5 h-10 rounded-xl bg-[var(--bg-elevated)] text-[#fa243c] font-semibold text-[13px] border border-[var(--separator)] cursor-pointer shrink-0"
-            >
-              Play URL
-            </button>
-          </form>
-
           {/* Official YouTube Music Search */}
           <form onSubmit={(e) => void handleYouTubeSearch(e)} className="flex gap-2">
             <div className="relative flex-1">
@@ -531,7 +491,7 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
               <PlaySquare size={30} className="mx-auto text-[#fa243c]" />
               <p className="text-[15px] font-semibold">Stream Mainstream Songs Officially</p>
               <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-                Paste any YouTube / YouTube Music link above to play immediately, or add your free Google Cloud API key to browse Top Indonesia charts &amp; search any song with synced LRCLIB lyrics.
+                Add your free Google Cloud YouTube Data API v3 key above to browse Top Indonesia charts &amp; search any song with synced LRCLIB lyrics.
               </p>
             </div>
           )}
