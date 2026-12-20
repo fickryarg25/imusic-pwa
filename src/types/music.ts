@@ -1,5 +1,6 @@
 export type TrackSource =
   | 'audius'
+  | 'youtube'
   | 'radio'
   | 'podcast'
   | 'r2'
@@ -31,6 +32,7 @@ export interface Track {
   artworkUrl?: string;
   artworkBlobKey?: string; // OPFS / IDB artwork reference for local files
   streamUrl?: string; // Direct HTTPS audio stream URL
+  youtubeVideoId?: string; // Official YouTube IFrame video ID (Screen-On mode)
   opfsFileKey?: string; // Local imported or offline-cached audio file key
   isLive?: boolean; // True for live radio stations
   isFavorite?: boolean;

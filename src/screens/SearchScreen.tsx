@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { Clock, Loader2, Search, X } from 'lucide-react';
 import { searchAudiusTracks } from '../services/audiusApi';
 import { searchRadioStations } from '../services/radioPodcastApi';
+import { searchYouTubeMusic } from '../services/youtubeApi';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import type { Track } from '../types/music';
 import { TrackRow } from '../components/library/TrackRow';
 
@@ -30,10 +32,12 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const showToast = usePlayerStore((s) => s.showToast);
+  const youtubeApiKey = useSettingsStore((s) => s.youtubeApiKey);
 
   const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<'all' | 'library' | 'radio'>('all');
+  const [scope, setScope] = useState<'all' | 'youtube' | 'library' | 'radio'>('all');
   const [streamResults, setStreamResults] = useState<Track[]>([]);
+  const [youtubeResults, setYoutubeResults] = useState<Track[]>([]);
   const [radioResults, setRadioResults] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -47,11 +51,12 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
       .slice(0, 30);
   }, [query, libraryTracks]);
 
-  const runSearch = async (text: string, targetScope: 'all' | 'library' | 'radio' = scope) => {
+  const runSearch = async (text: string, targetScope: 'all' | 'youtube' | 'library' | 'radio' = scope) => {
     const clean = text.trim();
     setQuery(text);
     if (!clean) {
       setStreamResults([]);
+      setYoutubeResults([]);
       setRadioResults([]);
       return;
     }
@@ -61,17 +66,30 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
 
     setLoading(true);
     try {
-      if (targetScope === 'radio') {
+      if (targetScope === 'youtube') {
+        if (!youtubeApiKey) {
+          showToast('Add your free YouTube API key in Stream → YouTube or Settings');
+          setYoutubeResults([]);
+        } else {
+          const yt = await searchYouTubeMusic(clean, youtubeApiKey, 18);
+          setYoutubeResults(yt);
+        }
+        setStreamResults([]);
+        setRadioResults([]);
+      } else if (targetScope === 'radio') {
         const radios = await searchRadioStations(clean, 20);
         setRadioResults(radios);
         setStreamResults([]);
+        setYoutubeResults([]);
       } else {
-        const [aud, rad] = await Promise.allSettled([
-          searchAudiusTracks(clean, 24),
+        const [aud, rad, yt] = await Promise.allSettled([
+          searchAudiusTracks(clean, 20),
           searchRadioStations(clean, 8),
+          youtubeApiKey ? searchYouTubeMusic(clean, youtubeApiKey, 12) : Promise.resolve([]),
         ]);
         setStreamResults(aud.status === 'fulfilled' ? aud.value : []);
         setRadioResults(rad.status === 'fulfilled' ? rad.value : []);
+        setYoutubeResults(yt.status === 'fulfilled' ? yt.value : []);
       }
     } catch {
       showToast('Streaming search failed (showing Library results)');
@@ -109,6 +127,7 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
               onClick={() => {
                 setQuery('');
                 setStreamResults([]);
+                setYoutubeResults([]);
                 setRadioResults([]);
               }}
               aria-label="Clear search"
@@ -120,12 +139,13 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
         </div>
 
         {/* Scope Toggle */}
-        <div className="grid grid-cols-3 bg-[var(--bg-secondary)] rounded-[10px] p-0.5 text-[12px] font-semibold">
+        <div className="grid grid-cols-4 bg-[var(--bg-secondary)] rounded-[10px] p-0.5 text-[11px] font-semibold">
           {(
             [
-              ['all', 'iMusic Streams'],
-              ['library', 'Your Library'],
-              ['radio', 'Live Radio'],
+              ['all', 'All'],
+              ['youtube', 'YouTube'],
+              ['library', 'Library'],
+              ['radio', 'Radio'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -221,6 +241,27 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
             </section>
           )}
 
+          {scope !== 'library' && youtubeResults.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-[17px] font-bold flex items-center gap-2">
+                YouTube Music ({youtubeResults.length})
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--am-accent-soft)] text-[#fa243c]">
+                  Screen-On
+                </span>
+              </h2>
+              <div className="rounded-2xl bg-[var(--bg-secondary)]/55 px-3 py-1">
+                {youtubeResults.map((track) => (
+                  <TrackRow
+                    key={track.id}
+                    track={track}
+                    onPlay={() => void playTrack(track, youtubeResults)}
+                    onOpenMenu={onOpenTrackMenu}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+
           {scope !== 'library' && streamResults.length > 0 && (
             <section className="space-y-2">
               <h2 className="text-[17px] font-bold">Streaming Songs ({streamResults.length})</h2>
@@ -253,7 +294,7 @@ export function SearchScreen({ onOpenTrackMenu }: SearchScreenProps) {
             </section>
           )}
 
-          {!loading && localMatches.length === 0 && streamResults.length === 0 && radioResults.length === 0 && (
+          {!loading && localMatches.length === 0 && youtubeResults.length === 0 && streamResults.length === 0 && radioResults.length === 0 && (
             <div className="py-12 text-center space-y-2">
               <p className="text-[16px] font-semibold">No Results for &ldquo;{query}&rdquo;</p>
               <p className="text-[13px] text-[var(--text-secondary)]">

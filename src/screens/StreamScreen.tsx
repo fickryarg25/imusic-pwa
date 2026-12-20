@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
@@ -6,11 +6,15 @@ import {
   Disc3,
   FolderPlus,
   Headphones,
+  KeyRound,
+  Link2,
   Loader2,
   Mic2,
+  PlaySquare,
   Radio,
   Search,
   Server,
+  Sun,
   Upload,
 } from 'lucide-react';
 import { AUDIUS_GENRES, getAudiusTrending } from '../services/audiusApi';
@@ -25,8 +29,14 @@ import {
   searchRadioStations,
   type PodcastShow,
 } from '../services/radioPodcastApi';
+import {
+  getYouTubeMusicCharts,
+  resolveYouTubeTrackByUrl,
+  searchYouTubeMusic,
+} from '../services/youtubeApi';
 import { useLibraryStore } from '../stores/useLibraryStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
+import { useSettingsStore } from '../stores/useSettingsStore';
 import type { Track } from '../types/music';
 import { ArtworkImage } from '../components/common/ArtworkImage';
 import { TrackRow } from '../components/library/TrackRow';
@@ -35,20 +45,37 @@ interface StreamScreenProps {
   onOpenTrackMenu: (track: Track) => void;
 }
 
-type StreamTab = 'music' | 'radio' | 'podcasts' | 'sources';
+type StreamTab = 'youtube' | 'music' | 'radio' | 'podcasts' | 'sources';
 
 export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const audiusTrending = useLibraryStore((s) => s.audiusTrending);
   const radioStations = useLibraryStore((s) => s.radioStations);
   const radioCategory = useLibraryStore((s) => s.radioCategory);
   const cloudAccounts = useLibraryStore((s) => s.cloudAccounts);
+  const builtInCloudBound = useLibraryStore((s) => s.builtInCloudBound);
+  const syncBuiltInCloud = useLibraryStore((s) => s.syncBuiltInCloud);
   const loadRadioCategory = useLibraryStore((s) => s.loadRadioCategory);
   const refreshFromDb = useLibraryStore((s) => s.refreshFromDb);
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const showToast = usePlayerStore((s) => s.showToast);
+  const syncAudioSettings = usePlayerStore((s) => s.syncAudioSettings);
 
-  const [tab, setTab] = useState<StreamTab>('music');
+  const youtubeApiKey = useSettingsStore((s) => s.youtubeApiKey);
+  const setYoutubeApiKey = useSettingsStore((s) => s.setYoutubeApiKey);
+  const keepScreenAwakeYouTube = useSettingsStore((s) => s.keepScreenAwakeYouTube);
+  const setKeepScreenAwakeYouTube = useSettingsStore((s) => s.setKeepScreenAwakeYouTube);
+
+  const [tab, setTab] = useState<StreamTab>('youtube');
+
+  // YouTube (Official) state
+  const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
+  const [ytShowKeyBox, setYtShowKeyBox] = useState(!youtubeApiKey);
+  const [ytPasteUrl, setYtPasteUrl] = useState('');
+  const [ytQuery, setYtQuery] = useState('');
+  const [ytRegion, setYtRegion] = useState<'ID' | 'US' | 'JP' | 'KR'>('ID');
+  const [ytTracks, setYtTracks] = useState<Track[]>([]);
+  const [ytLoading, setYtLoading] = useState(false);
 
   // Audius Genre state
   const [selectedGenre, setSelectedGenre] = useState<string>('All');
@@ -85,6 +112,76 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
   const [busyService, setBusyService] = useState<string | null>(null);
 
   const activeMusicTracks = selectedGenre === 'All' && genreTracks.length === 0 ? audiusTrending : genreTracks;
+
+  useEffect(() => {
+    if (tab !== 'youtube' || !youtubeApiKey || ytTracks.length > 0) return;
+    let active = true;
+    setYtLoading(true);
+    void getYouTubeMusicCharts(youtubeApiKey, ytRegion, 16)
+      .then((list) => {
+        if (active) setYtTracks(list);
+      })
+      .catch(() => {
+        // User can retry or search
+      })
+      .finally(() => {
+        if (active) setYtLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, youtubeApiKey, ytRegion, ytTracks.length]);
+
+  const handleLoadYouTubeCharts = async (region: 'ID' | 'US' | 'JP' | 'KR') => {
+    setYtRegion(region);
+    if (!youtubeApiKey) return;
+    setYtLoading(true);
+    try {
+      const list = await getYouTubeMusicCharts(youtubeApiKey, region, 16);
+      setYtTracks(list);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not load YouTube Music charts');
+    } finally {
+      setYtLoading(false);
+    }
+  };
+
+  const handleYouTubeSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ytQuery.trim()) return;
+    if (!youtubeApiKey) {
+      setYtShowKeyBox(true);
+      showToast('Paste your free Google Cloud YouTube API v3 key to search');
+      return;
+    }
+    setYtLoading(true);
+    try {
+      const res = await searchYouTubeMusic(ytQuery, youtubeApiKey, 18);
+      setYtTracks(res);
+      if (res.length === 0) showToast('No embeddable music videos found');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'YouTube search failed');
+    } finally {
+      setYtLoading(false);
+    }
+  };
+
+  const handlePlayPastedYouTube = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ytPasteUrl.trim()) return;
+    setYtLoading(true);
+    try {
+      const track = await resolveYouTubeTrackByUrl(ytPasteUrl, youtubeApiKey);
+      setYtPasteUrl('');
+      setYtTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)]);
+      void playTrack(track, [track, ...ytTracks.filter((t) => t.id !== track.id)]);
+      showToast(`Playing "${track.title}" (Screen-On Mode)`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Invalid YouTube link');
+    } finally {
+      setYtLoading(false);
+    }
+  };
 
   const handleSelectGenre = async (genre: string) => {
     setSelectedGenre(genre);
@@ -238,16 +335,17 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
     <div className="space-y-5 pb-6">
       <header className="pt-2">
         <p className="text-[12px] font-semibold uppercase tracking-wider text-[#fa243c]">
-          100% Lock-Screen Background Audio
+          {tab === 'youtube' ? 'Official YouTube · Screen-On Mode' : '100% Lock-Screen Background Audio'}
         </p>
         <h1 className="text-[34px] font-bold tracking-tight leading-tight">Stream</h1>
       </header>
 
       {/* Apple Music Segmented Control */}
-      <div className="grid grid-cols-4 bg-[var(--bg-secondary)] rounded-[12px] p-1 text-[12px] font-semibold">
+      <div className="grid grid-cols-5 bg-[var(--bg-secondary)] rounded-[12px] p-1 text-[11px] font-semibold">
         {(
           [
-            { id: 'music', label: 'Music', icon: Disc3 },
+            { id: 'youtube', label: 'YouTube', icon: PlaySquare },
+            { id: 'music', label: 'Audius', icon: Disc3 },
             { id: 'radio', label: 'Radio', icon: Radio },
             { id: 'podcasts', label: 'Podcasts', icon: Mic2 },
             { id: 'sources', label: 'Sources', icon: Cloud },
@@ -263,11 +361,182 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
                 : 'text-[var(--text-secondary)]'
             }`}
           >
-            <Icon size={14} />
-            {label}
+            <Icon size={13} />
+            <span className="truncate">{label}</span>
           </button>
         ))}
       </div>
+
+      {/* TAB 0: Official YouTube Mode (Screen-On + Wake Lock + LRCLIB Lyrics) */}
+      {tab === 'youtube' && (
+        <div className="space-y-4">
+          {/* Screen-On Banner + Wake Lock Toggle + Key Toggle */}
+          <div className="rounded-2xl bg-[var(--bg-secondary)] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sun size={16} className="text-[#fa243c] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold truncate">Official YouTube · Screen-On</p>
+                  <p className="text-[11px] text-[var(--text-secondary)] truncate">
+                    Keep screen awake for continuous queue &amp; karaoke lyrics
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !keepScreenAwakeYouTube;
+                    setKeepScreenAwakeYouTube(next);
+                    setTimeout(() => syncAudioSettings(), 0);
+                    showToast(next ? 'Keep Screen Awake ON' : 'Keep Screen Awake OFF');
+                  }}
+                  className={`px-2.5 h-7 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    keepScreenAwakeYouTube
+                      ? 'bg-[#fa243c] text-white'
+                      : 'bg-[var(--bg-primary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {keepScreenAwakeYouTube ? 'Awake ON' : 'Awake OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setYtShowKeyBox((v) => !v)}
+                  aria-label="Configure YouTube API Key"
+                  className="w-7 h-7 rounded-full bg-[var(--bg-primary)] flex items-center justify-center text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <KeyRound size={13} />
+                </button>
+              </div>
+            </div>
+
+            {ytShowKeyBox && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setYoutubeApiKey(ytKeyDraft);
+                  setYtShowKeyBox(false);
+                  setYtTracks([]);
+                  showToast(ytKeyDraft.trim() ? 'YouTube Data API v3 key saved locally' : 'YouTube API key cleared');
+                }}
+                className="pt-2 border-t border-[var(--separator)] space-y-2"
+              >
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  Enable <strong>YouTube Data API v3</strong> in Google Cloud Console (free 10,000 units/day) and paste your API key below to unlock search &amp; Top Indonesia Music Charts. Stored locally on your device only.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={ytKeyDraft}
+                    onChange={(e) => setYtKeyDraft(e.target.value)}
+                    placeholder="AIzaSy… (YouTube Data API v3 Key)"
+                    className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg-primary)] text-[13px] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3.5 h-9 rounded-xl bg-[#fa243c] text-white text-[12px] font-semibold cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Direct Paste Any YouTube / YouTube Music Link (Works with ZERO API Key!) */}
+          <form onSubmit={(e) => void handlePlayPastedYouTube(e)} className="flex gap-2">
+            <div className="relative flex-1">
+              <Link2 size={15} className="absolute left-3 top-3 text-[var(--text-tertiary)]" />
+              <input
+                type="text"
+                value={ytPasteUrl}
+                onChange={(e) => setYtPasteUrl(e.target.value)}
+                placeholder="Paste YouTube / YT Music link (no API key needed)…"
+                className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-secondary)] text-[13px] outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-3.5 h-10 rounded-xl bg-[var(--bg-elevated)] text-[#fa243c] font-semibold text-[13px] border border-[var(--separator)] cursor-pointer shrink-0"
+            >
+              Play URL
+            </button>
+          </form>
+
+          {/* Official YouTube Music Search */}
+          <form onSubmit={(e) => void handleYouTubeSearch(e)} className="flex gap-2">
+            <div className="relative flex-1">
+              <Search size={16} className="absolute left-3.5 top-3 text-[var(--text-tertiary)]" />
+              <input
+                type="search"
+                value={ytQuery}
+                onChange={(e) => setYtQuery(e.target.value)}
+                placeholder="Search any song (Tulus, Bernadya, Coldplay, Taylor)…"
+                className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-secondary)] text-[14px] outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 h-10 rounded-xl bg-[#fa243c] text-white font-semibold text-[13px] cursor-pointer shrink-0"
+            >
+              Search
+            </button>
+          </form>
+
+          {/* Chart Region Chips */}
+          {youtubeApiKey && (
+            <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-4 px-4">
+              {(
+                [
+                  ['ID', 'Top Indonesia'],
+                  ['US', 'Top Global / US'],
+                  ['KR', 'Top Korea'],
+                  ['JP', 'Top Japan'],
+                ] as const
+              ).map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => void handleLoadYouTubeCharts(code)}
+                  className={`px-3.5 h-8 rounded-full text-[13px] font-semibold shrink-0 cursor-pointer ${
+                    ytRegion === code
+                      ? 'bg-[#fa243c] text-white'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {ytLoading ? (
+            <div className="flex items-center justify-center py-10 gap-2 text-[var(--text-secondary)]">
+              <Loader2 size={20} className="animate-spin text-[#fa243c]" />
+              <span>Loading YouTube Music…</span>
+            </div>
+          ) : ytTracks.length > 0 ? (
+            <div className="rounded-2xl bg-[var(--bg-secondary)]/55 px-3 py-1">
+              {ytTracks.map((track) => (
+                <TrackRow
+                  key={track.id}
+                  track={track}
+                  onPlay={() => void playTrack(track, ytTracks)}
+                  onOpenMenu={onOpenTrackMenu}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-[var(--bg-secondary)] p-6 text-center space-y-2">
+              <PlaySquare size={30} className="mx-auto text-[#fa243c]" />
+              <p className="text-[15px] font-semibold">Stream Mainstream Songs Officially</p>
+              <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                Paste any YouTube / YouTube Music link above to play immediately, or add your free Google Cloud API key to browse Top Indonesia charts &amp; search any song with synced LRCLIB lyrics.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: Full-Track Audius Streaming */}
       {tab === 'music' && (
@@ -502,7 +771,7 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
             </button>
           </div>
 
-          {/* 2. Cloudflare R2 Personal Cloud (Zero-Server 10GB Free Streaming!) */}
+          {/* 2. Cloudflare R2 Personal Cloud (Built-in Worker Binding + External URL Fallback) */}
           <form onSubmit={(e) => void handleConnectR2(e)} className="rounded-2xl bg-[var(--bg-secondary)] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -510,18 +779,40 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
                 <div>
                   <h2 className="text-[16px] font-bold">Cloudflare R2 Music Cloud</h2>
                   <p className="text-[12px] text-[var(--text-secondary)]">
-                    Stream your own FLAC/MP3 bucket (10 GB free, $0 egress)
+                    {builtInCloudBound
+                      ? 'Built-in R2 bucket connected — auto-syncs on launch'
+                      : 'Stream your own FLAC/MP3 bucket (10 GB free, $0 egress)'}
                   </p>
                 </div>
               </div>
-              {r2Account && <CheckCircle2 size={18} className="text-[#34c759]" />}
+              {(builtInCloudBound || r2Account) && <CheckCircle2 size={18} className="text-[#34c759]" />}
             </div>
+
+            {builtInCloudBound && (
+              <button
+                type="button"
+                disabled={busyService === 'r2-builtin'}
+                onClick={async () => {
+                  setBusyService('r2-builtin');
+                  const res = await syncBuiltInCloud();
+                  setBusyService(null);
+                  showToast(`Synced ${res.count} Personal Cloud track(s)`);
+                }}
+                className="w-full h-11 rounded-xl bg-[#fa243c] text-white font-semibold text-[14px] cursor-pointer"
+              >
+                {busyService === 'r2-builtin' ? 'Syncing R2 Cloud…' : 'Sync Built-in R2 Cloud Now'}
+              </button>
+            )}
 
             <input
               type="url"
               value={r2Url}
               onChange={(e) => setR2Url(e.target.value)}
-              placeholder={r2Account?.serverUrl || 'https://pub-xxxx.r2.dev/catalog.json'}
+              placeholder={
+                r2Account?.serverUrl && r2Account.serverUrl !== '/api/cloud/catalog'
+                  ? r2Account.serverUrl
+                  : 'Or paste external https://pub-xxxx.r2.dev/catalog.json'
+              }
               className="w-full h-10 px-3 rounded-xl bg-[var(--bg-primary)] text-[14px] outline-none"
             />
             <input
@@ -535,9 +826,13 @@ export function StreamScreen({ onOpenTrackMenu }: StreamScreenProps) {
               <button
                 type="submit"
                 disabled={busyService === 'r2'}
-                className="flex-1 h-10 rounded-xl bg-[#fa243c] text-white font-semibold text-[13px] cursor-pointer"
+                className={`flex-1 h-10 rounded-xl font-semibold text-[13px] cursor-pointer ${
+                  builtInCloudBound
+                    ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                    : 'bg-[#fa243c] text-white'
+                }`}
               >
-                {busyService === 'r2' ? 'Syncing…' : 'Sync R2 Catalog'}
+                {busyService === 'r2' ? 'Syncing…' : 'Sync External R2 URL'}
               </button>
               <button
                 type="button"

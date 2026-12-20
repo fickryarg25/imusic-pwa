@@ -6,6 +6,7 @@ import {
   updateMediaSessionMetadata,
   updateMediaSessionPlaybackState,
 } from '../audio/MediaSessionBridge';
+import { YouTubePlayerBridge } from '../audio/YouTubePlayerBridge';
 import { getMediaObjectUrl } from '../db/opfsStorage';
 import { fetchLyricsForTrack, updateLyricsOffset } from '../services/lrcLibApi';
 import { enqueueScrobble, sendPlayingNow } from '../services/listenBrainzApi';
@@ -39,6 +40,7 @@ interface PlayerState {
   lyricsLoading: boolean;
   toastMessage: string | null;
 
+  attachYouTubeHost: (el: HTMLElement | null) => void;
   playTrack: (track: Track, queue?: Track[], startSec?: number) => Promise<void>;
   togglePlay: () => Promise<void>;
   nextTrack: () => Promise<void>;
@@ -65,41 +67,61 @@ interface PlayerState {
 }
 
 let engineInstance: AudioEngine | null = null;
+let ytBridgeInstance: YouTubePlayerBridge | null = null;
 let sleepTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let toastTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let scrobbledTrackId: string | null = null;
 let mediaSessionBooted = false;
 
+function isYouTubeTrack(track: Track | null | undefined): boolean {
+  return track?.source === 'youtube';
+}
+
+function getYouTubeVideoId(track: Track): string | null {
+  return track.youtubeVideoId || track.sourceMeta?.videoId || null;
+}
+
+function handleSharedTimeUpdate(currentSec: number, durationSec: number): void {
+  const state = usePlayerStore.getState();
+  const effectiveDur = durationSec > 0 ? durationSec : state.durationSec;
+  usePlayerStore.setState({ currentTimeSec: currentSec, durationSec: effectiveDur });
+
+  if (state.currentTrack) {
+    if (!isYouTubeTrack(state.currentTrack)) {
+      updateMediaSessionPlaybackState(
+        state.isPlaying,
+        currentSec,
+        effectiveDur,
+        Boolean(state.currentTrack.isLive)
+      );
+    }
+
+    // Scrobble + Replay stats after 45% or 90 seconds listened
+    const threshold = Math.min(90, Math.max(18, effectiveDur * 0.45));
+    if (
+      !state.currentTrack.isLive &&
+      scrobbledTrackId !== state.currentTrack.id &&
+      currentSec >= threshold
+    ) {
+      scrobbledTrackId = state.currentTrack.id;
+      void useLibraryStore
+        .getState()
+        .recordPlayEvent(state.currentTrack, Math.max(currentSec, effectiveDur || currentSec));
+      void enqueueScrobble(state.currentTrack);
+    }
+  }
+}
+
 function getEngine(): AudioEngine {
   if (!engineInstance) {
     engineInstance = new AudioEngine({
       onTimeUpdate: (currentSec, durationSec) => {
-        const state = usePlayerStore.getState();
-        usePlayerStore.setState({ currentTimeSec: currentSec, durationSec });
-
-        if (state.currentTrack) {
-          updateMediaSessionPlaybackState(
-            state.isPlaying,
-            currentSec,
-            durationSec,
-            Boolean(state.currentTrack.isLive)
-          );
-
-          // Scrobble + Replay stats after 45% or 90 seconds listened
-          const threshold = Math.min(90, Math.max(18, durationSec * 0.45));
-          if (
-            !state.currentTrack.isLive &&
-            scrobbledTrackId !== state.currentTrack.id &&
-            currentSec >= threshold
-          ) {
-            scrobbledTrackId = state.currentTrack.id;
-            void useLibraryStore.getState().recordPlayEvent(state.currentTrack, Math.max(currentSec, durationSec || currentSec));
-            void enqueueScrobble(state.currentTrack);
-          }
-        }
+        if (isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
+        handleSharedTimeUpdate(currentSec, durationSec);
       },
       onPlayStateChange: (isPlaying, isBuffering) => {
         const state = usePlayerStore.getState();
+        if (isYouTubeTrack(state.currentTrack)) return;
         usePlayerStore.setState({ isPlaying, isBuffering });
         if (state.currentTrack) {
           updateMediaSessionPlaybackState(
@@ -111,9 +133,11 @@ function getEngine(): AudioEngine {
         }
       },
       onTrackEnded: () => {
+        if (isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
         void usePlayerStore.getState().nextTrack();
       },
       onError: (msg) => {
+        if (isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
         usePlayerStore.getState().showToast(msg);
       },
       onCrossfadeTrigger: () => {
@@ -121,8 +145,11 @@ function getEngine(): AudioEngine {
         const nextIdx = computeNextIndex(st.queue, st.queueIndex, st.shuffle, st.repeatMode);
         if (nextIdx === null || !st.queue[nextIdx]) return null;
         const next = st.queue[nextIdx];
+        // Do not crossfade into a YouTube track (separate engine)
+        if (isYouTubeTrack(next)) return null;
         usePlayerStore.setState({
           currentTrack: next,
+          resolvedArtworkUrl: next.artworkUrl,
           queueIndex: nextIdx,
           history: st.currentTrack ? [st.currentTrack, ...st.history].slice(0, 40) : st.history,
         });
@@ -147,6 +174,30 @@ function getEngine(): AudioEngine {
     }
   }
   return engineInstance;
+}
+
+function getYouTubeBridge(): YouTubePlayerBridge {
+  if (!ytBridgeInstance) {
+    ytBridgeInstance = new YouTubePlayerBridge({
+      onTimeUpdate: (currentSec, durationSec) => {
+        if (!isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
+        handleSharedTimeUpdate(currentSec, durationSec);
+      },
+      onPlayStateChange: (isPlaying, isBuffering) => {
+        if (!isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
+        usePlayerStore.setState({ isPlaying, isBuffering });
+      },
+      onEnded: () => {
+        if (!isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
+        void usePlayerStore.getState().nextTrack();
+      },
+      onError: (msg) => {
+        if (!isYouTubeTrack(usePlayerStore.getState().currentTrack)) return;
+        usePlayerStore.getState().showToast(msg);
+      },
+    });
+  }
+  return ytBridgeInstance;
 }
 
 function computeNextIndex(
@@ -176,7 +227,9 @@ async function hydrateTrackVisualsAndLyrics(track: Track): Promise<void> {
   }
 
   usePlayerStore.setState({ resolvedArtworkUrl: artUrl });
-  updateMediaSessionMetadata(track, artUrl);
+  if (!isYouTubeTrack(track)) {
+    updateMediaSessionMetadata(track, artUrl);
+  }
 
   const palette = await extractPaletteFromArtwork(artUrl, `${track.title}-${track.artist}`);
   if (usePlayerStore.getState().currentTrack?.id === track.id) {
@@ -185,6 +238,26 @@ async function hydrateTrackVisualsAndLyrics(track: Track): Promise<void> {
 
   void sendPlayingNow(track);
   void usePlayerStore.getState().loadLyrics(false);
+}
+
+async function startTrackOnAppropriateEngine(track: Track, startSec: number): Promise<void> {
+  const settings = useSettingsStore.getState();
+
+  if (isYouTubeTrack(track)) {
+    getEngine().pause();
+    const videoId = getYouTubeVideoId(track);
+    if (!videoId) {
+      usePlayerStore.getState().showToast('Missing YouTube video ID.');
+      return;
+    }
+    const yt = getYouTubeBridge();
+    yt.setVolume(usePlayerStore.getState().volume);
+    yt.setKeepScreenAwake(settings.keepScreenAwakeYouTube);
+    await yt.loadVideo(videoId, startSec);
+  } else {
+    ytBridgeInstance?.stop();
+    await getEngine().loadAndPlay(track, startSec);
+  }
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -211,6 +284,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   lyricsLoading: false,
   toastMessage: null,
 
+  attachYouTubeHost: (el) => {
+    getYouTubeBridge().attachHost(el);
+  },
+
   syncAudioSettings: () => {
     const eng = getEngine();
     const s = useSettingsStore.getState();
@@ -218,6 +295,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     eng.setReplayGainConfig(s.replayGainEnabled, s.replayGainAlbumMode);
     eng.setStudioDspMode(s.studioDspMode);
     eng.updateEqualizer(s.eqEnabled, s.eqGains, s.bassBoostDb);
+    ytBridgeInstance?.setKeepScreenAwake(s.keepScreenAwakeYouTube);
   },
 
   playTrack: async (track, incomingQueue, startSec = 0) => {
@@ -241,20 +319,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     }));
 
     get().syncAudioSettings();
-    const eng = getEngine();
     void hydrateTrackVisualsAndLyrics(track);
 
     if (track.isLive) {
-      // Live radio records a quick play event immediately
       void useLibraryStore.getState().recordPlayEvent(track, 30);
     }
 
-    await eng.loadAndPlay(track, startSec);
+    await startTrackOnAppropriateEngine(track, startSec);
   },
 
   togglePlay: async () => {
     const { currentTrack, isPlaying } = get();
     if (!currentTrack) return;
+    if (isYouTubeTrack(currentTrack)) {
+      const yt = getYouTubeBridge();
+      if (isPlaying) yt.pause();
+      else yt.play();
+      return;
+    }
     const eng = getEngine();
     if (isPlaying) {
       eng.pause();
@@ -267,7 +349,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     const { queue, queueIndex, shuffle, repeatMode, currentTrack } = get();
     let nextIdx = computeNextIndex(queue, queueIndex, shuffle, repeatMode);
 
-    // Smart Autoplay if queue ends and autoplay is enabled
     if (nextIdx === null && useSettingsStore.getState().autoplayEnabled) {
       const lib = useLibraryStore.getState();
       const pool = [...lib.tracks, ...lib.audiusTrending].filter(
@@ -281,8 +362,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       }
     }
 
-    if (nextIdx === null || !queue[nextIdx]) {
+    if (nextIdx === null || !get().queue[nextIdx]) {
       getEngine().pause();
+      ytBridgeInstance?.pause();
       return;
     }
 
@@ -290,15 +372,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     scrobbledTrackId = null;
     set((s) => ({
       currentTrack: target,
+      resolvedArtworkUrl: target.artworkUrl,
       queueIndex: nextIdx!,
       currentTimeSec: 0,
       durationSec: target.durationSec || 0,
       lyrics: null,
-      history: currentTrack && currentTrack.id !== target.id ? [currentTrack, ...s.history].slice(0, 40) : s.history,
+      history:
+        currentTrack && currentTrack.id !== target.id
+          ? [currentTrack, ...s.history].slice(0, 40)
+          : s.history,
     }));
 
     void hydrateTrackVisualsAndLyrics(target);
-    await getEngine().loadAndPlay(target, 0);
+    await startTrackOnAppropriateEngine(target, 0);
   },
 
   previousTrack: async () => {
@@ -315,23 +401,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     scrobbledTrackId = null;
     set({
       currentTrack: target,
+      resolvedArtworkUrl: target.artworkUrl,
       queueIndex: prevIdx,
       currentTimeSec: 0,
       durationSec: target.durationSec || 0,
       lyrics: null,
     });
     void hydrateTrackVisualsAndLyrics(target);
-    await getEngine().loadAndPlay(target, 0);
+    await startTrackOnAppropriateEngine(target, 0);
   },
 
   seek: (seconds) => {
-    getEngine().seek(seconds);
+    const cur = get().currentTrack;
+    if (isYouTubeTrack(cur)) {
+      getYouTubeBridge().seek(seconds);
+    } else {
+      getEngine().seek(seconds);
+    }
   },
 
   setVolume: (vol) => {
     const clamped = Math.max(0, Math.min(1, vol));
     set({ volume: clamped });
     getEngine().setVolume(clamped);
+    ytBridgeInstance?.setVolume(clamped);
   },
 
   toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
@@ -385,13 +478,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     scrobbledTrackId = null;
     set({
       currentTrack: target,
+      resolvedArtworkUrl: target.artworkUrl,
       queueIndex: index,
       currentTimeSec: 0,
       durationSec: target.durationSec || 0,
       lyrics: null,
     });
     void hydrateTrackVisualsAndLyrics(target);
-    await getEngine().loadAndPlay(target, 0);
+    await startTrackOnAppropriateEngine(target, 0);
   },
 
   setNowPlayingOpen: (open) => set({ nowPlayingOpen: open }),
@@ -412,6 +506,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     get().showToast(`Sleep timer set for ${minutes} min`);
     sleepTimeoutId = setTimeout(() => {
       getEngine().pause();
+      ytBridgeInstance?.pause();
       set({ sleepTimerEndsAt: null });
       get().showToast('Sleep timer ended playback');
     }, minutes * 60_000);

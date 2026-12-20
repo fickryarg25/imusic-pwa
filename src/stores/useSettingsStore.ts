@@ -20,6 +20,8 @@ interface SettingsState {
   showRomanizedLyrics: boolean;
   autoplayEnabled: boolean;
   userName: string;
+  youtubeApiKey: string;
+  keepScreenAwakeYouTube: boolean;
 
   setThemeMode: (mode: ThemeMode) => void;
   setPerformanceMode: (v: boolean) => void;
@@ -36,6 +38,8 @@ interface SettingsState {
   setShowRomanizedLyrics: (v: boolean) => void;
   setAutoplayEnabled: (v: boolean) => void;
   setUserName: (name: string) => void;
+  setYoutubeApiKey: (key: string) => void;
+  setKeepScreenAwakeYouTube: (v: boolean) => void;
   applyImportedSettings: (settings: Record<string, unknown>, customPresets?: EqualizerPreset[]) => void;
 }
 
@@ -67,6 +71,8 @@ export const useSettingsStore = create<SettingsState>()(
       showRomanizedLyrics: true,
       autoplayEnabled: true,
       userName: '',
+      youtubeApiKey: '',
+      keepScreenAwakeYouTube: true,
 
       setThemeMode: (themeMode) => {
         set({ themeMode });
@@ -129,6 +135,8 @@ export const useSettingsStore = create<SettingsState>()(
       setShowRomanizedLyrics: (showRomanizedLyrics) => set({ showRomanizedLyrics }),
       setAutoplayEnabled: (autoplayEnabled) => set({ autoplayEnabled }),
       setUserName: (userName) => set({ userName }),
+      setYoutubeApiKey: (youtubeApiKey) => set({ youtubeApiKey: youtubeApiKey.trim() }),
+      setKeepScreenAwakeYouTube: (keepScreenAwakeYouTube) => set({ keepScreenAwakeYouTube }),
 
       applyImportedSettings: (settings, customPresets) => {
         set((s) => ({

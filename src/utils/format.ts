@@ -54,6 +54,13 @@ export function formatAudioBadge(format?: AudioFormatInfo, isLive?: boolean): {
       tier: 'lossless',
     };
   }
+  if (format?.codec === 'YouTube') {
+    return {
+      label: 'YouTube · Screen-On',
+      detail: 'Official YouTube IFrame Player (Screen-On Mode)',
+      tier: 'standard',
+    };
+  }
   const codec = format?.codec || 'AAC';
   const kbps = format?.bitrateKbps ? `${format.bitrateKbps} kbps` : '';
   return {

@@ -34,6 +34,8 @@ export function SettingsScreen({ open, onClose }: SettingsScreenProps) {
   const studioDspMode = useSettingsStore((s) => s.studioDspMode);
   const autoplayEnabled = useSettingsStore((s) => s.autoplayEnabled);
   const userName = useSettingsStore((s) => s.userName);
+  const youtubeApiKey = useSettingsStore((s) => s.youtubeApiKey);
+  const keepScreenAwakeYouTube = useSettingsStore((s) => s.keepScreenAwakeYouTube);
   const customEqPresets = useSettingsStore((s) => s.customEqPresets);
   const crossfadeSec = useSettingsStore((s) => s.crossfadeSec);
   const replayGainEnabled = useSettingsStore((s) => s.replayGainEnabled);
@@ -44,6 +46,8 @@ export function SettingsScreen({ open, onClose }: SettingsScreenProps) {
   const setStudioDspMode = useSettingsStore((s) => s.setStudioDspMode);
   const setAutoplayEnabled = useSettingsStore((s) => s.setAutoplayEnabled);
   const setUserName = useSettingsStore((s) => s.setUserName);
+  const setYoutubeApiKey = useSettingsStore((s) => s.setYoutubeApiKey);
+  const setKeepScreenAwakeYouTube = useSettingsStore((s) => s.setKeepScreenAwakeYouTube);
   const applyImportedSettings = useSettingsStore((s) => s.applyImportedSettings);
 
   const refreshFromDb = useLibraryStore((s) => s.refreshFromDb);
@@ -196,6 +200,36 @@ export function SettingsScreen({ open, onClose }: SettingsScreenProps) {
               description="Keep music playing automatically when your queue finishes"
               checked={autoplayEnabled}
               onChange={setAutoplayEnabled}
+            />
+          </div>
+        </section>
+
+        {/* YouTube Official (Screen-On Mode) */}
+        <section className="space-y-2.5">
+          <h2 className="text-[13px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+            YouTube Official (Screen-On Mode)
+          </h2>
+          <div className="rounded-2xl bg-[var(--bg-secondary)] p-3.5 space-y-3.5">
+            <label className="block space-y-1">
+              <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                YouTube Data API v3 Key (Free · Stored Locally)
+              </span>
+              <input
+                type="password"
+                value={youtubeApiKey}
+                onChange={(e) => setYoutubeApiKey(e.target.value)}
+                placeholder="AIzaSy… (optional; needed for Search & Charts)"
+                className="w-full h-10 px-3 rounded-xl bg-[var(--bg-primary)] text-[14px] outline-none"
+              />
+            </label>
+            <ToggleRow
+              label="Keep Screen Awake in YouTube Mode"
+              description="Uses iOS Safari Wake Lock so playback & karaoke lyrics continue uninterrupted"
+              checked={keepScreenAwakeYouTube}
+              onChange={(v) => {
+                setKeepScreenAwakeYouTube(v);
+                setTimeout(() => syncAudioSettings(), 0);
+              }}
             />
           </div>
         </section>

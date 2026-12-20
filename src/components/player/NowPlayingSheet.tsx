@@ -13,6 +13,7 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Sun,
   Volume1,
   Volume2,
 } from 'lucide-react';
@@ -59,19 +60,33 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
   const toggleFavorite = useLibraryStore((s) => s.toggleFavorite);
   const addBookmark = useLibraryStore((s) => s.addBookmark);
   const studioDspMode = useSettingsStore((s) => s.studioDspMode);
+  const keepScreenAwakeYouTube = useSettingsStore((s) => s.keepScreenAwakeYouTube);
+  const setKeepScreenAwakeYouTube = useSettingsStore((s) => s.setKeepScreenAwakeYouTube);
+  const syncAudioSettings = usePlayerStore((s) => s.syncAudioSettings);
 
   const [draggingTime, setDraggingTime] = useState<number | null>(null);
   const [showAudioChain, setShowAudioChain] = useState(false);
 
+  const isYouTube = currentTrack?.source === 'youtube';
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && currentTrack && !dialog.open) {
+    if (!isYouTube && open && currentTrack && !dialog.open) {
       dialog.showModal();
-    } else if ((!open || !currentTrack) && dialog.open) {
+    } else if ((isYouTube || !open || !currentTrack) && dialog.open) {
       dialog.close();
     }
-  }, [open, currentTrack]);
+  }, [open, currentTrack, isYouTube]);
+
+  useEffect(() => {
+    if (!isYouTube || !open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isYouTube, open, setOpen]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -103,24 +118,8 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
     showToast(`Bookmarked at ${formatDuration(currentTimeSec)}`);
   };
 
-  return (
-    <dialog
-      ref={dialogRef}
-      aria-label="Now Playing"
-      className="am-fullscreen-dialog"
-      onTouchStart={(e) => {
-        if (panel === 'art' && e.touches.length === 1) {
-          swipeStartY.current = e.touches[0].clientY;
-        }
-      }}
-      onTouchEnd={(e) => {
-        if (swipeStartY.current !== null && e.changedTouches.length === 1) {
-          const delta = e.changedTouches[0].clientY - swipeStartY.current;
-          if (delta > 95) setOpen(false);
-        }
-        swipeStartY.current = null;
-      }}
-    >
+  const sheetContent = (
+    <>
       <LiquidMeshBackground palette={palette} />
 
       <div
@@ -199,25 +198,29 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
         {/* Dynamic Center Body */}
         {panel === 'art' && (
           <div className="flex flex-col flex-1 justify-evenly min-h-0">
-            {/* Iconic Apple Music Spring-Scaled Square Album Art */}
-            <div className="flex items-center justify-center py-2">
-              <div
-                className={`w-[78vw] max-w-[330px] aspect-square rounded-[18px] overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  isPlaying
-                    ? 'scale-100 shadow-[0_26px_60px_rgba(0,0,0,0.52)]'
-                    : 'scale-[0.87] shadow-[0_12px_28px_rgba(0,0,0,0.36)]'
-                }`}
-              >
-                <ArtworkImage
-                  artworkUrl={resolvedArtworkUrl || currentTrack.artworkUrl}
-                  artworkBlobKey={currentTrack.artworkBlobKey}
-                  alt={`${currentTrack.title} cover art`}
-                  isLive={currentTrack.isLive}
-                  className="w-full h-full rounded-[18px]"
-                  iconSize={68}
-                />
+            {/* Artwork Slot OR Reserved 16:9 Slot for Persistent Official YouTube Player */}
+            {isYouTube ? (
+              <div className="w-full aspect-video rounded-[18px] shrink-0" aria-hidden="true" />
+            ) : (
+              <div className="flex items-center justify-center py-2">
+                <div
+                  className={`w-[78vw] max-w-[330px] aspect-square rounded-[18px] overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isPlaying
+                      ? 'scale-100 shadow-[0_26px_60px_rgba(0,0,0,0.52)]'
+                      : 'scale-[0.87] shadow-[0_12px_28px_rgba(0,0,0,0.36)]'
+                  }`}
+                >
+                  <ArtworkImage
+                    artworkUrl={resolvedArtworkUrl || currentTrack.artworkUrl}
+                    artworkBlobKey={currentTrack.artworkBlobKey}
+                    alt={`${currentTrack.title} cover art`}
+                    isLive={currentTrack.isLive}
+                    className="w-full h-full rounded-[18px]"
+                    iconSize={68}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Title, Artist, Favorite */}
             <div className="flex items-center justify-between gap-3 pt-2">
@@ -241,7 +244,7 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
               </button>
             </div>
 
-            {/* Scrubber & Lossless Badge */}
+            {/* Scrubber & Lossless / YouTube Screen-On Badge */}
             <div className="space-y-1">
               {currentTrack.isLive ? (
                 <div className="flex items-center justify-center gap-2 py-3">
@@ -280,16 +283,40 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
                     }}
                     className="am-slider"
                   />
-                  <div className="flex items-center justify-between text-[12px] font-semibold tabular-nums text-white/65 -mt-2">
+                  <div className="flex items-center justify-between text-[12px] font-semibold tabular-nums text-white/65 -mt-2 gap-1.5">
                     <span>{formatDuration(displayTime)}</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowAudioChain((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/14 text-white/90 text-[11px] font-semibold tracking-tight hover:bg-white/22 cursor-pointer"
-                    >
-                      <AudioLines size={12} />
-                      {badge.label}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowAudioChain((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-white/14 text-white/90 text-[11px] font-semibold tracking-tight hover:bg-white/22 cursor-pointer"
+                      >
+                        <AudioLines size={12} />
+                        {badge.label}
+                      </button>
+                      {isYouTube && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !keepScreenAwakeYouTube;
+                            setKeepScreenAwakeYouTube(next);
+                            setTimeout(() => syncAudioSettings(), 0);
+                            showToast(
+                              next ? 'Keep Screen Awake ON (YouTube Mode)' : 'Keep Screen Awake OFF'
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer ${
+                            keepScreenAwakeYouTube
+                              ? 'bg-[#fa243c] text-white'
+                              : 'bg-white/14 text-white/75'
+                          }`}
+                          title="Keep iPhone screen awake while playing YouTube"
+                        >
+                          <Sun size={11} />
+                          {keepScreenAwakeYouTube ? 'Awake' : 'Auto-Lock'}
+                        </button>
+                      )}
+                    </div>
                     <span>-{formatDuration(remainingSec)}</span>
                   </div>
                 </>
@@ -300,9 +327,11 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
                   <div>
                     <p className="font-semibold text-white">{badge.detail || badge.label}</p>
                     <p className="text-[11px] text-white/65 mt-0.5">
-                      Source: {currentTrack.source.toUpperCase()}
-                      {currentTrack.opfsFileKey ? ' (Offline Cached)' : ''} ·{' '}
-                      {studioDspMode ? 'Studio 10-Band EQ DSP' : 'Direct iOS Audio Session'}
+                      {isYouTube
+                        ? 'YouTube Official IFrame · Keep screen on for continuous playback'
+                        : `Source: ${currentTrack.source.toUpperCase()}${currentTrack.opfsFileKey ? ' (Offline Cached)' : ''} · ${
+                            studioDspMode ? 'Studio 10-Band EQ DSP' : 'Direct iOS Audio Session'
+                          }`}
                     </p>
                   </div>
                   <button
@@ -429,6 +458,56 @@ export function NowPlayingSheet({ onOpenTrackMenu }: NowPlayingSheetProps) {
           </button>
         </div>
       </div>
+    </>
+  );
+
+  // For YouTube Official mode, render a fixed full-screen layer below YouTubePlayerHost (z-[60])
+  // so the persistent official YouTube iframe stays visible & never reloads when switching panels.
+  if (isYouTube) {
+    if (!open) return null;
+    return (
+      <div
+        role="region"
+        aria-label="Now Playing"
+        className="fixed inset-0 z-50 flex flex-col bg-[#0a0a0c] text-white overscroll-contain"
+        style={{ colorScheme: 'only dark' }}
+        onTouchStart={(e) => {
+          if (panel === 'art' && e.touches.length === 1) {
+            swipeStartY.current = e.touches[0].clientY;
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (swipeStartY.current !== null && e.changedTouches.length === 1) {
+            const delta = e.changedTouches[0].clientY - swipeStartY.current;
+            if (delta > 95) setOpen(false);
+          }
+          swipeStartY.current = null;
+        }}
+      >
+        {sheetContent}
+      </div>
+    );
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label="Now Playing"
+      className="am-fullscreen-dialog"
+      onTouchStart={(e) => {
+        if (panel === 'art' && e.touches.length === 1) {
+          swipeStartY.current = e.touches[0].clientY;
+        }
+      }}
+      onTouchEnd={(e) => {
+        if (swipeStartY.current !== null && e.changedTouches.length === 1) {
+          const delta = e.changedTouches[0].clientY - swipeStartY.current;
+          if (delta > 95) setOpen(false);
+        }
+        swipeStartY.current = null;
+      }}
+    >
+      {sheetContent}
     </dialog>
   );
 }

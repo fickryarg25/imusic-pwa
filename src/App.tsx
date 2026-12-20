@@ -4,6 +4,7 @@ import { TabBar } from './components/layout/TabBar';
 import { TrackActionMenu } from './components/common/TrackActionMenu';
 import { SmartPlaylistModal } from './components/library/SmartPlaylistModal';
 import { NowPlayingSheet } from './components/player/NowPlayingSheet';
+import { YouTubePlayerHost } from './components/player/YouTubePlayerHost';
 import { HomeScreen } from './screens/HomeScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { SearchScreen } from './screens/SearchScreen';
@@ -73,8 +74,9 @@ export function App() {
       <MiniPlayer />
       <TabBar activeTab={activeTab} onSelect={setActiveTab} />
 
-      {/* Fullscreen Liquid Mesh Now Playing Sheet */}
+      {/* Fullscreen Liquid Mesh Now Playing Sheet & Persistent Official YouTube Player */}
       <NowPlayingSheet onOpenTrackMenu={() => currentTrack && setMenuTrack(currentTrack)} />
+      <YouTubePlayerHost />
 
       {/* Native <dialog> Modals */}
       <TrackActionMenu track={menuTrack} onClose={() => setMenuTrack(null)} />

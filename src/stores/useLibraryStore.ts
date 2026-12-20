@@ -3,7 +3,7 @@ import { db, requestPersistentStorage, type SearchHistoryItem } from '../db/data
 import { deleteMediaBlob } from '../db/opfsStorage';
 import { getAudiusTrending, getAudiusUndergroundTrending } from '../services/audiusApi';
 import { getFeaturedRadioStations } from '../services/radioPodcastApi';
-import { downloadTrackOffline } from '../services/r2CloudApi';
+import { downloadTrackOffline, syncBuiltInR2Cloud } from '../services/r2CloudApi';
 import { flushListenBrainzQueue } from '../services/listenBrainzApi';
 import type {
   AudioBookmark,
@@ -29,8 +29,10 @@ interface LibraryState {
   radioCategory: 'indonesia' | 'lofi' | 'pop' | 'jazz' | 'chill' | 'top';
   streamsLoading: boolean;
   streamError: string | null;
+  builtInCloudBound: boolean;
 
   hydrate: () => Promise<void>;
+  syncBuiltInCloud: () => Promise<{ bound: boolean; count: number }>;
   loadHomeStreams: (force?: boolean) => Promise<void>;
   loadRadioCategory: (cat: 'indonesia' | 'lofi' | 'pop' | 'jazz' | 'chill' | 'top') => Promise<void>;
 
@@ -73,13 +75,28 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   radioCategory: 'indonesia',
   streamsLoading: false,
   streamError: null,
+  builtInCloudBound: false,
 
   hydrate: async () => {
     void requestPersistentStorage();
     await get().refreshFromDb();
     set({ hydrated: true });
     void flushListenBrainzQueue();
+    void get().syncBuiltInCloud();
     void get().loadHomeStreams();
+  },
+
+  syncBuiltInCloud: async () => {
+    try {
+      const res = await syncBuiltInR2Cloud();
+      set({ builtInCloudBound: res.bound });
+      if (res.bound) {
+        await get().refreshFromDb();
+      }
+      return { bound: res.bound, count: res.tracks.length };
+    } catch {
+      return { bound: false, count: 0 };
+    }
   },
 
   refreshFromDb: async () => {

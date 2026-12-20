@@ -56,6 +56,11 @@ export function MiniPlayer() {
                     LIVE
                   </span>
                 )}
+                {currentTrack.source === 'youtube' && (
+                  <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-[#fa243c]/15 text-[10px] font-bold uppercase text-[#fa243c] shrink-0">
+                    YT · Screen-On
+                  </span>
+                )}
                 <span className="truncate">{currentTrack.artist}</span>
               </p>
             </div>

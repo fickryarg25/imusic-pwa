@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Cloud,
   Play,
   Radio,
   RefreshCw,
@@ -40,6 +41,8 @@ export function HomeScreen({
   onGoToStream,
 }: HomeScreenProps) {
   const tracks = useLibraryStore((s) => s.tracks);
+  const builtInCloudBound = useLibraryStore((s) => s.builtInCloudBound);
+  const syncBuiltInCloud = useLibraryStore((s) => s.syncBuiltInCloud);
   const audiusTrending = useLibraryStore((s) => s.audiusTrending);
   const audiusUnderground = useLibraryStore((s) => s.audiusUnderground);
   const radioStations = useLibraryStore((s) => s.radioStations);
@@ -58,6 +61,7 @@ export function HomeScreen({
     .slice(0, 10);
 
   const favorites = tracks.filter((t) => t.isFavorite);
+  const cloudTracks = tracks.filter((t) => t.source === 'r2');
   const topPicks = audiusTrending.slice(0, 8);
 
   return (
@@ -105,6 +109,54 @@ export function HomeScreen({
             Retry
           </button>
         </div>
+      )}
+
+      {/* Personal Cloudflare R2 Cloud Library Shelf (Front & Center Once Songs Are Uploaded!) */}
+      {cloudTracks.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[21px] font-bold tracking-tight flex items-center gap-2">
+              <Cloud size={19} className="text-[#fa243c]" />
+              My Cloud Library
+            </h2>
+            {builtInCloudBound && (
+              <button
+                type="button"
+                onClick={() => void syncBuiltInCloud()}
+                className="text-[13px] font-semibold text-[#fa243c] flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw size={13} /> Sync
+              </button>
+            )}
+          </div>
+          <div className="flex gap-3 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1">
+            {cloudTracks.slice(0, 12).map((track) => (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => void playTrack(track, cloudTracks)}
+                className="w-[144px] shrink-0 text-left space-y-1.5 cursor-pointer active:opacity-80"
+              >
+                <div className="relative">
+                  <ArtworkImage
+                    artworkUrl={track.artworkUrl}
+                    artworkBlobKey={track.artworkBlobKey}
+                    alt={track.title}
+                    className="w-[144px] h-[144px] rounded-[12px] shadow-sm"
+                    iconSize={34}
+                  />
+                  {track.format?.lossless && (
+                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/70 text-[10px] font-bold text-white tracking-wide">
+                      {track.format.hiRes ? 'HI-RES' : 'LOSSLESS'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[13px] font-semibold truncate">{track.title}</p>
+                <p className="text-[12px] text-[var(--text-secondary)] truncate">{track.artist}</p>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Apple Music Editorial "Top Picks for You" Horizontal Cards */}
